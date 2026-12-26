@@ -5,11 +5,8 @@
   "extensionDescription": {
     "message": "웹페이지의 Base64 URL을 자동으로 클릭 가능한 링크로 변환합니다. 로컬 처리, 사이트별 설정, 추적 없음."
   },
-  "subtitle": {
-    "message": "자동 링크 복호화"
-  },
   "automatic": {
-    "message": "자동 복호화"
+    "message": "자동 디코딩"
   },
   "loading": {
     "message": "설정 불러오는 중"
@@ -19,9 +16,6 @@
   },
   "checking": {
     "message": "사이트 확인 중"
-  },
-  "settings": {
-    "message": "표시 설정"
   },
   "display": {
     "message": "링크 표시 방식"
@@ -39,10 +33,10 @@
     "message": "미리보기"
   },
   "local": {
-    "message": "로컬 처리 · 설정 즉시 적용"
+    "message": "기기 내 처리"
   },
   "support": {
-    "message": "개발 후원하기"
+    "message": "후원하기"
   },
   "source": {
     "message": "소스코드"
@@ -50,17 +44,14 @@
   "privacy": {
     "message": "개인정보처리방침"
   },
-  "supportNote": {
-    "message": "모든 기능 무료 · 후원은 선택 사항입니다."
-  },
   "on": {
-    "message": "ON · 자동 감지 중"
+    "message": "ON · 사용 중"
   },
   "off": {
-    "message": "OFF · 전체 자동 감지 중지"
+    "message": "OFF · 일시 중지"
   },
   "excluded": {
-    "message": "ON · 현재 사이트 제외"
+    "message": "OFF · 현재 사이트 제외"
   },
   "unsupported": {
     "message": "지원되지 않는 페이지"

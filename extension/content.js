@@ -1,5 +1,5 @@
 (() => {
-  const blocked = 'head,a,button,input,textarea,select,option,script,style,noscript,template,[contenteditable],[role="textbox"],[role="button"],[role="link"],[role="searchbox"],svg,math';
+  const blocked = '[hidden],[aria-hidden="true"],head,a,button,input,textarea,select,option,script,style,noscript,template,[contenteditable],[role="textbox"],[role="button"],[role="link"],[role="searchbox"],svg,math';
   const replacements = new Map();
   const originals = new WeakMap();
   const observers = new Map();
@@ -65,16 +65,34 @@
     original.text = link.textContent;
   }
 
+  // Only check layout for possible URL tokens. Track skipped ancestors weakly
+  // so a menu opening can retry its own subtree without a document scan.
+  const candidate = new RegExp(prefixPattern);
+  const deferred = new WeakSet();
+  function shown(node) {
+    let element = node.parentElement || node.parentNode?.host;
+    while (element && getComputedStyle(element).display === 'contents') {
+      element = element.parentElement || element.getRootNode().host;
+    }
+    if (!element) return false;
+    const visible = element.checkVisibility
+      ? element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
+      : element.getClientRects().length && getComputedStyle(element).visibility === 'visible';
+    if (visible) return true;
+    for (let current = element; current; current = parent(current)) deferred.add(current);
+    return false;
+  }
+
   function detectText(node, foundHits) {
     const text = node.data;
-    if (generated.get(node) === text || text.length < 8) return;
+    if (generated.get(node) === text || text.length < 8 || !candidate.test(text) || !shown(node)) return;
     let found;
     for (const hit of findEncodedLinks(text, lookup)) (found ||= []).push(hit);
     if (found) foundHits.set(node, { text, hits: found });
   }
 
   function replaceText(node, { text, hits }) {
-    if (!eligible(node)) return;
+    if (!eligible(node) || !shown(node)) return;
     if (node.data !== text) { enqueue(node); return; }
     const fragment = document.createDocumentFragment();
     const shadow = node.getRootNode() instanceof ShadowRoot;
@@ -129,7 +147,14 @@
     const observer = new MutationObserver(records => {
       for (const record of records) {
         if (originals.has(record.target)) continue;
-        if (record.type === 'characterData') enqueue(record.target);
+        if (record.type === 'attributes') {
+          const target = record.target;
+          if (record.attributeName === 'hidden' || record.attributeName === 'aria-hidden' ||
+              record.attributeName === 'open' || deferred.has(target)) {
+            deferred.delete(target);
+            enqueue(target);
+          }
+        } else if (record.type === 'characterData') enqueue(record.target);
         else {
           for (const node of record.addedNodes) enqueue(node);
           for (const node of record.removedNodes) if (!node.isConnected && (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE)) removed.add(node);
@@ -137,7 +162,10 @@
       }
       schedule();
     });
-    observer.observe(root, { childList: true, characterData: true, subtree: true });
+    observer.observe(root, {
+      childList: true, characterData: true, subtree: true,
+      attributeFilter: ['hidden', 'aria-hidden', 'open', 'class', 'style']
+    });
     observers.set(root, observer);
   }
 
@@ -317,11 +345,23 @@
     for (const [link, original] of replacements) if (intact(link, original)) renderLink(link, original);
   }
 
+  function reportState() {
+    if (window !== window.top || !chrome.runtime?.id) return;
+    chrome.runtime.sendMessage({ type: 'decoding-state', enabled: active }).catch(() => {});
+  }
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && ready) reportState();
+  });
+
   function apply(values) {
     if ('display' in values) setDisplay(values.display);
     if ('enabled' in values) enabled = values.enabled !== false;
     if (site && site in values) siteDisabled = values[site] === true;
-    if (ready) setEnabled(enabled && !siteDisabled);
+    if (ready) {
+      const previous = active;
+      setEnabled(enabled && !siteDisabled);
+      if (active !== previous) reportState();
+    }
   }
 
   const keys = ['enabled', 'display', ...(site ? [site] : [])];
@@ -336,5 +376,6 @@
     for (const key of changed) delete values[key];
     ready = true;
     apply(values);
+    if (!active) reportState();
   }).catch(console.error);
 })();

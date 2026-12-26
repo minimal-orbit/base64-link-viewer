@@ -13,12 +13,13 @@ let currentSite = null;
 let ready = false;
 
 function render() {
-  const effective = enabled.checked && (!currentSite || siteEnabled.checked);
-  document.body.dataset.enabled = String(effective);
-  status.textContent = !enabled.checked ? message('off', 'OFF · Automatic decoding paused') : effective ? message('on', 'ON · Automatic decoding') : message('excluded', 'ON · Current site excluded');
+  const effective = enabled.checked && currentSite && siteEnabled.checked;
+  document.body.dataset.enabled = String(Boolean(effective));
+  if (!enabled.checked) status.textContent = message('off', 'OFF');
+  else if (!currentSite) status.textContent = message('unsupported', 'Unsupported page');
+  else status.textContent = effective ? message('on', 'ON') : message('excluded', 'OFF · Site excluded');
   preview.replaceChildren();
-  if (!effective) preview.textContent = btoa(sample);
-  else if (display.value === 'compact') {
+  if (display.value === 'compact') {
     const [origin, tail] = compactParts(sample);
     const strong = document.createElement('strong');
     strong.textContent = origin;
@@ -38,11 +39,12 @@ function lock(value) {
   siteEnabled.disabled = value || !currentSite;
 }
 
-async function save(values) {
+async function save(values, removeKey) {
   lock(true);
   error.hidden = true;
   try {
-    await chrome.storage.local.set(values);
+    if (removeKey) await chrome.storage.local.remove(removeKey);
+    else await chrome.storage.local.set(values);
     render();
   } catch {
     error.textContent = message('saveError', 'Could not save settings. Please try again.');
@@ -85,6 +87,8 @@ async function init() {
 enabled.addEventListener('change', () => save({ enabled: enabled.checked }));
 display.addEventListener('change', () => save({ display: display.value }));
 siteEnabled.addEventListener('change', () => {
-  if (currentSite) save({ [currentSite]: !siteEnabled.checked });
+  if (!currentSite) return;
+  if (siteEnabled.checked) save(null, currentSite);
+  else save({ [currentSite]: true });
 });
 init();

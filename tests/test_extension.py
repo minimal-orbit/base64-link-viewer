@@ -12,7 +12,7 @@ TOKEN = base64.b64encode(b'https://example.com/research').decode()
 
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
-        content = f'<!doctype html><meta charset="utf-8"><p id="link">{TOKEN}</p><textarea>{TOKEN}</textarea>'.encode()
+        content = f'<!doctype html><meta charset="utf-8"><p id="link">{TOKEN}</p><textarea>{TOKEN}</textarea><div hidden id="hidden">{TOKEN}</div>'.encode()
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(content)))
@@ -36,6 +36,9 @@ try:
             page.goto(f'http://127.0.0.1:{server.server_port}/')
             page.wait_for_selector('#link a')
             assert page.locator('#link a').get_attribute('href') == 'https://example.com/research'
+            assert page.locator('#hidden a').count() == 0
+            page.evaluate("document.querySelector('#hidden').hidden = false")
+            page.wait_for_selector('#hidden a')
             assert page.locator('textarea').input_value() == TOKEN
             worker.evaluate("chrome.storage.local.set({enabled:false})")
             page.wait_for_function("document.querySelector('#link a') === null")

@@ -12,17 +12,18 @@ b = encode('HTTPs://example.org/path')
 unsafe = encode('javascript:alert(1)')
 mock = '''
 (() => {
-  let state = {}, badge = '', changes = [], installed;
+  let state = {"site:old.test":false,"site:keep.test":true}, receive, badge = '', changes = [], installed;
   window.chrome = {
     tabs: {query: async () => [{url: 'https://example.test/'}]},
     storage: {local: {
       get: async keys => ({...(keys && !Array.isArray(keys) && typeof keys === 'object' ? keys : {}), ...state}),
+      remove: async keys => {for(const key of [keys].flat()){const oldValue=state[key];delete state[key];for(const fn of changes)fn({[key]:{oldValue}}, "local");}},
       set: async values => {const diff = {}; for (const [key, value] of Object.entries(values)) {diff[key] = {oldValue:state[key], newValue:value}; state[key] = value;} for (const fn of changes) fn(diff, 'local');}
     }, onChanged: {addListener: fn => changes.push(fn)}},
     action: {setBadgeText: async ({text}) => {badge = text;}, setBadgeBackgroundColor: async () => {}, setTitle: async () => {}},
-    runtime: {onInstalled: {addListener: fn => {installed = fn;}}, onStartup: {addListener: () => {}}}
+    runtime: {id:"test", onMessage:{addListener:fn=>receive=fn},sendMessage:async msg=>receive(msg,{tab:{id:1},frameId:0}),onInstalled: {addListener: fn => {installed = fn;}}, onStartup: {addListener: () => {}}}
   };
-  window.testBadge = () => badge; window.testInstall = () => installed();
+  window.testStorage = () => state; window.testBadge = () => badge; window.testInstall = () => installed();
 })();
 '''
 with sync_playwright() as p:
@@ -37,6 +38,7 @@ with sync_playwright() as p:
     page.evaluate("const realSiteKey = siteKey; siteKey = url => url === 'about:blank' ? 'site:example.test' : realSiteKey(url)")
     page.add_script_tag(path=ROOT / 'content.js')
     page.evaluate('testInstall()')
+    assert page.evaluate('testStorage()') == {'site:keep.test': True}
     page.wait_for_function("document.querySelectorAll('#main a').length === 2")
     assert page.locator('#main').inner_text() == 'Before (https://example.com/), https://example.org/path!'
     link = page.locator('#main a').first
@@ -81,9 +83,11 @@ with sync_playwright() as p:
     page.locator('#site-enabled').click()
     page.wait_for_function("document.querySelectorAll('a.base64-link-viewer-decoded').length === 0")
     assert '현재 사이트 제외' in page.locator('#status').inner_text()
-    assert page.evaluate('testBadge()') == 'ON'
+    assert page.evaluate('testBadge()') == 'OFF'
     page.locator('#site-enabled').click()
     page.wait_for_function("document.querySelectorAll('#main a').length === 2")
+    assert 'site:example.test' not in page.evaluate('testStorage()')
+    assert page.evaluate('testBadge()') == 'ON'
     page.locator('#display').select_option('compact')
     page.wait_for_function("document.querySelector('#main a strong') !== null")
     assert page.locator('#main a').nth(1).inner_text() == 'https://example.org/path'
@@ -118,7 +122,7 @@ with sync_playwright() as p:
     assert page.locator('#shadow #later').inner_text() == b
     assert page.locator('a.support-link').get_attribute('href') == 'https://buymeacoffee.com/minimalorbit'
     assert page.locator('a.support-link').get_attribute('rel') == 'noopener noreferrer'
-    assert page.locator('a.support-link').inner_text() == '개발 후원하기'
+    assert page.locator('a.support-link').inner_text() == '후원하기'
     assert page.locator('html').get_attribute('lang') == 'ko'
     # English fallback on another page with popup only.
     english = browser.new_page()
@@ -127,8 +131,8 @@ with sync_playwright() as p:
     english.evaluate("messages => {chrome.i18n = {getMessage: key => messages[key]?.message || '', getUILanguage: () => 'en'};}", json.loads((ROOT / '_locales/en/messages.json').read_text()))
     for file in ['decode.js','popup.js']: english.add_script_tag(path=ROOT / file)
     english.wait_for_function("!document.querySelector('#enabled').disabled")
-    assert english.locator('#status').inner_text() == 'ON · Automatic decoding'
-    assert english.locator('a.support-link').inner_text() == 'Support development'
+    assert english.locator('#status').inner_text() == 'ON'
+    assert english.locator('a.support-link').inner_text() == 'Support'
     english.close()
     browser.close()
 print('Chromium DOM regression checks passed (mocked extension APIs).')

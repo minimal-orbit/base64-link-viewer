@@ -5,9 +5,6 @@
   "extensionDescription": {
     "message": "Automatically turn Base64-encoded web URLs into clickable links. Local processing, per-site controls, no tracking."
   },
-  "subtitle": {
-    "message": "Automatic link decoding"
-  },
   "automatic": {
     "message": "Automatic decoding"
   },
@@ -19,9 +16,6 @@
   },
   "checking": {
     "message": "Checking site…"
-  },
-  "settings": {
-    "message": "Display settings"
   },
   "display": {
     "message": "Link display"
@@ -39,10 +33,10 @@
     "message": "Preview"
   },
   "local": {
-    "message": "Local processing · settings apply immediately"
+    "message": "Processed locally"
   },
   "support": {
-    "message": "Support development"
+    "message": "Support"
   },
   "source": {
     "message": "Source"
@@ -50,17 +44,14 @@
   "privacy": {
     "message": "Privacy"
   },
-  "supportNote": {
-    "message": "Free for everyone. Donations are optional."
-  },
   "on": {
-    "message": "ON · Automatic decoding"
+    "message": "ON"
   },
   "off": {
-    "message": "OFF · Automatic decoding paused"
+    "message": "OFF"
   },
   "excluded": {
-    "message": "ON · Current site excluded"
+    "message": "OFF · Site excluded"
   },
   "unsupported": {
     "message": "Unsupported page"
