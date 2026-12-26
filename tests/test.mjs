@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInThisContext } from 'node:vm';
+const decodeLink = runInThisContext(readFileSync(new URL('../extension/decode.js', import.meta.url), 'utf8') + '\n;decodeLink');
+const encode = (s, type = 'base64') => Buffer.from(s).toString(type);
+const example = 'https://example.com';
+assert.deepEqual(decodeLink('aHR0cHM6Ly9leGFtcGxlLmNvbQ=='), {text: example, href: example + '/', host: 'example.com'});
+assert.equal(decodeLink('aHR0cHM6Ly9leGFtcGxlLmNvbQ').text, example);
+assert.equal(decodeLink('aHR0cHM6\nLy9leGFtcGxlLmNvbQ==').text, example);
+const korean = 'https://example.com/한글?x=1';
+assert.equal(decodeLink(encode(korean, 'base64url')).text, korean);
+assert.equal(decodeLink(encode(korean)).href, new URL(korean).href);
+for (const s of ['javascript:alert(1)', 'data:text/html,hi', 'file:///etc/passwd', 'https://user:pass@example.com', 'https://good.example@bad.example', 'https://example.com\\@other.com', 'https://example.com/ a', 'hello']) {
+  assert.equal(decodeLink(encode(s)).href, null, s);
+}
+for (const s of ['', 'a', 'abcd=', 'ab=', 'a!bc', '/w==']) assert.throws(() => decodeLink(s), undefined, s);
+console.log('All 19 decoder assertions passed.');
+const helpers = runInThisContext('({findEncodedLinks, createLinkCache, linkWarnings, compactParts, siteKey})');
+const find = s => [...helpers.findEncodedLinks(s, helpers.createLinkCache())];
+const href = s => find(s).map(m => m.link.href);
+const nested = encode(encode(example));
+assert.equal(decodeLink(nested).href, example + '/');
+assert.equal(decodeLink(encode(nested)).href, example + '/');
+assert.equal(decodeLink(encode(encode(nested))).href, null);
+assert.equal(decodeLink(encode('www.example.com/foo')).href, 'https://www.example.com/foo');
+assert.equal(decodeLink(encode(encodeURIComponent(example))).href, example + '/');
+assert.equal(decodeLink(encodeURIComponent(encode(example))).href, example + '/');
+assert.equal(decodeLink(encode('https:///evil.example')).href, null);
+assert.equal(decodeLink(encode('https://example.com/\u202eabc')).href, null);
+assert.throws(() => decodeLink('a'.repeat(16385)));
+assert.deepEqual(href('link=' + encode(example)), [example + '/']);
+assert.deepEqual(href('(' + nested + ') ' + encode(korean, 'base64url')), [example + '/', new URL(korean).href]);
+assert.deepEqual(href(encodeURIComponent(encode(example))), [example + '/']);
+assert.deepEqual(href(encode(encodeURIComponent(example))), [example + '/']);
+assert.deepEqual(href(encode(encode(nested))), []);
+assert.deepEqual(href('foo' + encode(example)), []);
+assert.deepEqual(href(encode(example) + 'extra'), []);
+assert.deepEqual(href(encode('https://user:pass@example.com')), []);
+const wrapped = encode('https://example.com/research/' + 'a'.repeat(90)).match(/.{1,32}/g).join('\n');
+assert.equal(find(wrapped)[0].token, wrapped);
+assert.equal(href(wrapped)[0], 'https://example.com/research/' + 'a'.repeat(90));
+const shortWrap = encode(example).replace(/^(.{8})/, '$1\n');
+assert.equal(find(shortWrap)[0].token, shortWrap);
+assert.deepEqual(href(encode(example) + '\n' + encode('https://example.org')), [example + '/', 'https://example.org/']);
+assert.deepEqual(href(encode(example) + '\nordinary prose'), [example + '/']);
+assert.equal(helpers.linkWarnings('http://127.0.0.1:8080/').length, 3);
+assert.equal(helpers.linkWarnings('https://[::1]/').length, 1);
+assert.equal(helpers.linkWarnings('https://xn--bcher-kva.example/').length, 1);
+assert.deepEqual(helpers.linkWarnings(example), []);
+assert.equal(helpers.compactParts(example + '/'+ 'a'.repeat(50))[1].length, 42);
+assert.equal(helpers.siteKey('https://example.com:8080/path'), 'site:example.com');
+assert.equal(helpers.siteKey('chrome://extensions/'), null);
+for (const protocol of ['http', 'https', 'hTtP', 'HTtPS', 'HtTPs', 'HTTP', 'HTTPS']) {
+  assert.equal(href(encode(protocol + '://example.com'))[0], new URL(protocol + '://example.com').href);
+}
+console.log('All 36 additional decoder / detection assertions passed.');
+
+assert.equal(decodeLink(encode('https://ｅxample.com')).href, 'https://example.com/');
+assert.equal(decodeLink(encode('https://good.example%40bad.example')).href, null);
+assert.equal(decodeLink(encode('https://example.com/\u2066abc')).href, null);
+assert.equal(decodeLink(encode('https://example.com:443/')).href, 'https://example.com/');
+console.log('4 additional release URL assertions passed.');

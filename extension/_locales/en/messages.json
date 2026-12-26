@@ -1,0 +1,92 @@
+{
+  "extensionName": {
+    "message": "Base64 Link Viewer"
+  },
+  "extensionDescription": {
+    "message": "Automatically turn Base64-encoded web URLs into clickable links. Local processing, per-site controls, no tracking."
+  },
+  "subtitle": {
+    "message": "Automatic link decoding"
+  },
+  "automatic": {
+    "message": "Automatic decoding"
+  },
+  "loading": {
+    "message": "Loading settings…"
+  },
+  "site": {
+    "message": "Current site"
+  },
+  "checking": {
+    "message": "Checking site…"
+  },
+  "settings": {
+    "message": "Display settings"
+  },
+  "display": {
+    "message": "Link display"
+  },
+  "full": {
+    "message": "Full URL (default)"
+  },
+  "compact": {
+    "message": "Compact URL"
+  },
+  "origin": {
+    "message": "Origin only"
+  },
+  "preview": {
+    "message": "Preview"
+  },
+  "local": {
+    "message": "Local processing · settings apply immediately"
+  },
+  "support": {
+    "message": "Support development"
+  },
+  "source": {
+    "message": "Source"
+  },
+  "privacy": {
+    "message": "Privacy"
+  },
+  "supportNote": {
+    "message": "Free for everyone. Donations are optional."
+  },
+  "on": {
+    "message": "ON · Automatic decoding"
+  },
+  "off": {
+    "message": "OFF · Automatic decoding paused"
+  },
+  "excluded": {
+    "message": "ON · Current site excluded"
+  },
+  "unsupported": {
+    "message": "Unsupported page"
+  },
+  "saveError": {
+    "message": "Could not save settings. Please try again."
+  },
+  "loadError": {
+    "message": "Could not load settings. Reopen the popup."
+  },
+  "warning": {
+    "message": "Caution"
+  },
+  "warnHttp": {
+    "message": "HTTP (unencrypted connection)"
+  },
+  "warnIp": {
+    "message": "IP address"
+  },
+  "warnPunycode": {
+    "message": "Internationalized domain (Punycode)"
+  },
+  "warnPort": {
+    "message": "Non-default port"
+  },
+  "warnSingleHost": {
+    "message": "Single-label host"
+  }
+}

@@ -1,0 +1,134 @@
+"""Chromium DOM regression test with mocked extension APIs (requires Playwright)."""
+import base64
+import re
+import json
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1] / "extension"
+encode = lambda s: base64.b64encode(s.encode()).decode()
+a = encode('https://example.com')
+b = encode('HTTPs://example.org/path')
+unsafe = encode('javascript:alert(1)')
+mock = '''
+(() => {
+  let state = {}, badge = '', changes = [], installed;
+  window.chrome = {
+    tabs: {query: async () => [{url: 'https://example.test/'}]},
+    storage: {local: {
+      get: async keys => ({...(keys && !Array.isArray(keys) && typeof keys === 'object' ? keys : {}), ...state}),
+      set: async values => {const diff = {}; for (const [key, value] of Object.entries(values)) {diff[key] = {oldValue:state[key], newValue:value}; state[key] = value;} for (const fn of changes) fn(diff, 'local');}
+    }, onChanged: {addListener: fn => changes.push(fn)}},
+    action: {setBadgeText: async ({text}) => {badge = text;}, setBadgeBackgroundColor: async () => {}, setTitle: async () => {}},
+    runtime: {onInstalled: {addListener: fn => {installed = fn;}}, onStartup: {addListener: () => {}}}
+  };
+  window.testBadge = () => badge; window.testInstall = () => installed();
+})();
+'''
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=__import__('os').environ.get('CHROMIUM_PATH') or None, args=['--no-sandbox'])
+    page = browser.new_page()
+    page.set_content(f'''<title>{a}</title><p id="main">Before ({a}), {b}!</p><p id="unsafe">{unsafe}</p><p id="invalid">{a}extra</p><a id="existing" href="https://example.org">{a}</a><textarea id="field">{a}</textarea><div id="editable" contenteditable>{a}</div><p id="dynamic"></p><p id="changing">initial</p>''')
+    page.evaluate(mock)
+    page.evaluate("messages => {chrome.i18n = {getMessage: key => messages[key]?.message || '', getUILanguage: () => 'ko'};}", json.loads((ROOT / '_locales/ko/messages.json').read_text()))
+    for f in ['background.js', 'decode.js']:
+        page.add_script_tag(path=ROOT / f)
+    # The environment blocks HTTP(S) navigation, so emulate the host of about:blank.
+    page.evaluate("const realSiteKey = siteKey; siteKey = url => url === 'about:blank' ? 'site:example.test' : realSiteKey(url)")
+    page.add_script_tag(path=ROOT / 'content.js')
+    page.evaluate('testInstall()')
+    page.wait_for_function("document.querySelectorAll('#main a').length === 2")
+    assert page.locator('#main').inner_text() == 'Before (https://example.com/), https://example.org/path!'
+    link = page.locator('#main a').first
+    assert link.get_attribute('href') == 'https://example.com/'
+    assert link.get_attribute('target') == '_blank'
+    assert link.get_attribute('rel') == 'noopener noreferrer'
+    assert link.get_attribute('title').startswith('Base64: ' + a)
+    assert page.title() == a
+    for id_, expected in [('unsafe',unsafe),('invalid',a+'extra'),('existing',a),('editable',a)]:
+        assert page.locator('#'+id_).inner_text() == expected
+    assert page.locator('#field').input_value() == a
+    assert page.evaluate('testBadge()') == 'ON'
+    popup_body = re.search(r'<body>(.*?)</body>', (ROOT / 'popup.html').read_text(), re.S).group(1)
+    page.evaluate('(html) => {const panel = document.createElement("div"); panel.innerHTML = html; document.body.append(panel)}', popup_body)
+    page.add_script_tag(path=ROOT / 'popup.js')
+    page.wait_for_function("document.querySelector('#enabled').checked && !document.querySelector('#enabled').disabled")
+    assert 'ON' in page.locator('#status').inner_text()
+    page.locator('#display').select_option('origin')
+    page.wait_for_function("document.querySelectorAll('#main a')[1].textContent === 'https://example.org'")
+    assert page.locator('#main a').nth(1).get_attribute('href') == 'https://example.org/path'
+    assert page.locator('#preview').inner_text() == 'https://example.com'
+    page.locator('#display').select_option('full')
+    page.wait_for_function("document.querySelectorAll('#main a')[1].textContent === 'https://example.org/path'")
+    page.evaluate('(s) => {document.querySelector("#dynamic").append(s);document.querySelector("#changing").firstChild.data=s}', a)
+    page.wait_for_function("document.querySelectorAll('#dynamic a,#changing a').length===2")
+    page.locator('#enabled').click()
+    page.wait_for_function("document.querySelectorAll('a.base64-link-viewer-decoded').length === 0 && testBadge() === 'OFF'")
+    assert 'OFF' in page.locator('#status').inner_text()
+    assert page.locator('#main').inner_text() == f'Before ({a}), {b}!'
+    assert page.locator('#dynamic').inner_text() == a
+    assert page.evaluate('testBadge()') == 'OFF'
+    page.evaluate('(s) => document.querySelector("#dynamic").append(" "+s)', b)
+    page.wait_for_timeout(150)
+    assert page.locator('#dynamic a').count() == 0
+    page.locator('#enabled').click()
+    page.wait_for_function("document.querySelectorAll('#dynamic a').length===2")
+    assert page.locator('#main a').count() == 2
+    assert page.evaluate('testBadge()') == 'ON'
+    page.locator('#display').select_option('origin')
+    page.wait_for_function("document.querySelectorAll('#main a')[1].textContent === 'https://example.org'")
+    # Site switch and compact UI, without reloading.
+    page.locator('#site-enabled').click()
+    page.wait_for_function("document.querySelectorAll('a.base64-link-viewer-decoded').length === 0")
+    assert '현재 사이트 제외' in page.locator('#status').inner_text()
+    assert page.evaluate('testBadge()') == 'ON'
+    page.locator('#site-enabled').click()
+    page.wait_for_function("document.querySelectorAll('#main a').length === 2")
+    page.locator('#display').select_option('compact')
+    page.wait_for_function("document.querySelector('#main a strong') !== null")
+    assert page.locator('#main a').nth(1).inner_text() == 'https://example.org/path'
+    page.evaluate("""({a,b,wrapped,nested,percent,ip}) => {
+      const host = document.createElement('div'); host.id = 'shadow';
+      const root = host.attachShadow({mode:'open'}); root.innerHTML = '<p id="first"></p><button id="blocked"></button><p id="later"></p>';
+      root.querySelector('#first').textContent = a; root.querySelector('#blocked').textContent = b;
+      document.body.append(host);
+      for (const [id, token] of Object.entries({wrapped,nested,percent,ip})) {
+        const p = document.createElement('p'); p.id = id; p.textContent = token; document.body.append(p);
+      }
+    }""", dict(a=a,b=b,wrapped='\n'.join(re.findall('.{1,32}', encode('https://example.com/'+'a'*90))), nested=encode(encode('https://example.net')),percent=a.replace('=', '%3D'),ip=encode('http://127.0.0.1:8080/')))
+    page.wait_for_function("document.querySelector('#shadow').shadowRoot.querySelector('#first a') && document.querySelectorAll('#wrapped a,#nested a,#percent a,#ip a').length === 4")
+    assert page.locator('#shadow #blocked').inner_text() == b
+    assert page.locator('#ip a').inner_text().startswith('⚠ ')
+    assert 'HTTP' in page.locator('#ip a').get_attribute('title')
+    page.evaluate('(s) => document.querySelector("#shadow").shadowRoot.querySelector("#later").append(s)', b)
+    page.wait_for_function("document.querySelector('#shadow').shadowRoot.querySelector('#later a') !== null")
+    # Site-modified links are preserved, detached links are restored if they return.
+    page.evaluate("""() => {
+      window.detached = document.querySelector('#nested a'); detached.remove();
+      document.querySelector('#percent a').textContent = 'edited by site';
+    }""")
+    page.wait_for_timeout(200)
+    page.evaluate("document.querySelector('#nested').append(detached)")
+    page.wait_for_timeout(200)
+    page.locator('#enabled').click()
+    page.wait_for_function("document.querySelector('#shadow').shadowRoot.querySelector('#first a') === null && !document.querySelector('#nested a')")
+    assert page.locator('#percent a').inner_text() == 'edited by site'
+    assert page.locator('#nested').inner_text() == encode(encode('https://example.net'))
+    assert page.locator('#shadow #first').inner_text() == a
+    assert page.locator('#shadow #later').inner_text() == b
+    assert page.locator('a.support-link').get_attribute('href') == 'https://buymeacoffee.com/minimalorbit'
+    assert page.locator('a.support-link').get_attribute('rel') == 'noopener noreferrer'
+    assert page.locator('a.support-link').inner_text() == '개발 후원하기'
+    assert page.locator('html').get_attribute('lang') == 'ko'
+    # English fallback on another page with popup only.
+    english = browser.new_page()
+    english.set_content(popup_body)
+    english.evaluate(mock)
+    english.evaluate("messages => {chrome.i18n = {getMessage: key => messages[key]?.message || '', getUILanguage: () => 'en'};}", json.loads((ROOT / '_locales/en/messages.json').read_text()))
+    for file in ['decode.js','popup.js']: english.add_script_tag(path=ROOT / file)
+    english.wait_for_function("!document.querySelector('#enabled').disabled")
+    assert english.locator('#status').inner_text() == 'ON · Automatic decoding'
+    assert english.locator('a.support-link').inner_text() == 'Support development'
+    english.close()
+    browser.close()
+print('Chromium DOM regression checks passed (mocked extension APIs).')

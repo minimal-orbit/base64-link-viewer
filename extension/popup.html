@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Base64 Link Viewer</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="decode.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header><img src="icons/icon-48.png" alt="" width="40" height="40"><div><h1>Base64 Link Viewer</h1><p data-i18n="subtitle">Automatic link decoding</p></div><span class="version">v1.0.0</span></header>
+  <main>
+    <label class="panel switch-row" for="enabled">
+      <span><strong data-i18n="automatic">Automatic decoding</strong><span id="status" role="status" data-i18n="loading">Loading settings…</span></span>
+      <input type="checkbox" role="switch" id="enabled" disabled>
+    </label>
+    <label class="panel switch-row site-row" for="site-enabled">
+      <span><strong data-i18n="site">Current site</strong><span id="site-host" data-i18n="checking">Checking site…</span></span>
+      <input type="checkbox" role="switch" id="site-enabled" disabled>
+    </label>
+    <section class="settings" aria-labelledby="settings-heading">
+      <h2 id="settings-heading" data-i18n="settings">Display settings</h2>
+      <label for="display" data-i18n="display">Link display</label>
+      <select id="display" disabled><option value="full" data-i18n="full">Full URL (default)</option><option value="compact" data-i18n="compact">Compact URL</option><option value="origin" data-i18n="origin">Origin only</option></select>
+      <div class="preview"><span data-i18n="preview">Preview</span><div id="preview">—</div></div>
+    </section>
+    <p class="error" id="error" role="alert" hidden></p>
+  </main>
+  <footer><span class="dot"></span><span data-i18n="local">Local processing · settings apply immediately</span></footer>
+  <section class="support" aria-label="Project links">
+    <p data-i18n="supportNote">Free for everyone. Donations are optional.</p>
+    <a class="support-link" href="https://buymeacoffee.com/minimalorbit" target="_blank" rel="noopener noreferrer" data-i18n="support">Support development</a>
+    <nav><a href="https://github.com/minimal-orbit/base64-link-viewer" target="_blank" rel="noopener noreferrer" data-i18n="source">Source</a><a href="https://minimal-orbit.github.io/privacy/" target="_blank" rel="noopener noreferrer" data-i18n="privacy">Privacy</a></nav>
+  </section>
+</body>
+</html>
