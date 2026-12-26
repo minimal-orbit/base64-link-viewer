@@ -9,7 +9,13 @@
   <script src="popup.js" defer></script>
 </head>
 <body>
-  <header><img src="icons/icon-48.png" alt="" width="40" height="40"><div><h1>Base64 Link Viewer</h1><p>Minimal Orbit</p></div><span class="version">v1.0.1</span></header>
+  <header><img src="icons/icon-48.png" alt="" width="40" height="40"><div><h1>Base64 Link Viewer</h1><p>Minimal Orbit</p></div><span class="version">v1.1.0</span></header>
+  <section class="manual">
+    <div><label for="encoded" data-i18n="manual">Decode text</label>
+      <button id="selection" data-i18n="selection">Use selection</button></div>
+    <textarea id="encoded" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" autofocus></textarea>
+    <output id="decoded" for="encoded" dir="auto" hidden></output>
+  </section>
   <main>
     <label class="panel switch-row" for="enabled">
       <span><strong data-i18n="automatic">Automatic decoding</strong><span id="status" role="status" data-i18n="loading">Loading settings…</span></span>

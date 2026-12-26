@@ -1,4 +1,14 @@
 (() => {
+  // Only answer an explicit request from our popup, including when automatic decoding is off.
+  if (window === window.top && chrome.runtime?.id) {
+    chrome.runtime.onMessage.addListener((request, sender, reply) => {
+      if (request?.type !== 'selected-text' || sender.url !== chrome.runtime.getURL('popup.html')) return;
+      const selection = document.activeElement?.matches('input,textarea') ? null : window.getSelection();
+      // A converted link shows its URL; the popup needs the Base64 behind it.
+      const converted = selection && [...replacements].find(([link]) => selection.containsNode(link, true));
+      reply((converted ? converted[1].token : String(selection || '')).slice(0, MAX_TOKEN + 1));
+    });
+  }
   const blocked = '[hidden],[aria-hidden="true"],head,a,button,input,textarea,select,option,script,style,noscript,template,[contenteditable],[role="textbox"],[role="button"],[role="link"],[role="searchbox"],svg,math';
   const replacements = new Map();
   const originals = new WeakMap();
@@ -65,10 +75,19 @@
     original.text = link.textContent;
   }
 
-  // Only check layout for possible URL tokens. Track skipped ancestors weakly
-  // so a menu opening can retry its own subtree without a document scan.
+  // Only check layout for possible URL tokens. Remember skipped text nodes, and their
+  // ancestors weakly, so a menu opening retries just those nodes without a subtree scan.
   const candidate = new RegExp(prefixPattern);
-  const deferred = new WeakSet();
+  const deferred = new Set();
+  const hiders = new WeakSet();
+  function retry(target) {
+    if (!hiders.has(target)) return;
+    for (const node of deferred) {
+      let current = node;
+      while (current && current !== target) current = parent(current);
+      if (current) { deferred.delete(node); enqueue(node); }
+    }
+  }
   function shown(node) {
     let element = node.parentElement || node.parentNode?.host;
     while (element && getComputedStyle(element).display === 'contents') {
@@ -76,10 +95,11 @@
     }
     if (!element) return false;
     const visible = element.checkVisibility
-      ? element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
+      ? element.checkVisibility({ checkVisibilityCSS: true })
       : element.getClientRects().length && getComputedStyle(element).visibility === 'visible';
     if (visible) return true;
-    for (let current = element; current; current = parent(current)) deferred.add(current);
+    deferred.add(node);
+    for (let current = element; current; current = parent(current)) hiders.add(current);
     return false;
   }
 
@@ -89,6 +109,29 @@
     let found;
     for (const hit of findEncodedLinks(text, lookup)) (found ||= []).push(hit);
     if (found) foundHits.set(node, { text, hits: found });
+  }
+
+  // Page code (React and similar) may keep the original text node, so it stays in the page,
+  // emptied, directly before the parts that show its content.
+  const sources = new WeakMap();
+  function release(node, data) {
+    const { parts } = sources.get(node);
+    sources.delete(node);
+    for (const part of parts) { replacements.delete(part); part.remove(); }
+    if (node.data !== data) node.data = data;
+  }
+
+  function moved(node) {
+    const { text, parts } = sources.get(node);
+    if (node.nextSibling === parts[0]) return;
+    // normalize() drops every empty text node, including our end marker; page code removes only its own.
+    if (!node.parentNode && !parts.at(-1).parentNode && parts.some(part => part.parentNode)) return;
+    release(node, node.data || text);
+  }
+
+  function whole(node, parts) {
+    return !node.data && node.nextSibling === parts[0] && parts.every(part => part.parentNode === node.parentNode &&
+      (originals.has(part) ? intact(part, originals.get(part)) : part.data === generated.get(part)));
   }
 
   function replaceText(node, { text, hits }) {
@@ -113,7 +156,7 @@
         link.style.overflowWrap = 'anywhere';
       }
       const warnings = decoded.warnings;
-      const original = { token, href: link.href, full: decoded.href, warnings };
+      const original = { node, token, href: link.href, full: decoded.href, warnings };
       link.title = `Base64: ${token}\nURL: ${decoded.href}${warnings.length ? '\n' + message('warning', 'Caution') + ': ' + warnings.join(', ') : ''}`;
       renderLink(link, original);
       replacements.set(link, original);
@@ -126,7 +169,12 @@
       generated.set(part, part.data);
       fragment.append(part);
     }
-    node.replaceWith(fragment);
+    const marker = document.createTextNode('');
+    generated.set(marker, '');
+    fragment.append(marker);
+    sources.set(node, { text, parts: [...fragment.childNodes] });
+    node.after(fragment);
+    node.data = '';
   }
 
   function enqueue(node) {
@@ -150,12 +198,18 @@
         if (record.type === 'attributes') {
           const target = record.target;
           if (record.attributeName === 'hidden' || record.attributeName === 'aria-hidden' ||
-              record.attributeName === 'open' || deferred.has(target)) {
-            deferred.delete(target);
-            enqueue(target);
+              record.attributeName === 'open') enqueue(target);
+          else retry(target);
+        } else if (record.type === 'characterData') {
+          const node = record.target;
+          if (sources.has(node)) {
+            // Emptying the node ourselves records its old text; a page clearing it records ''.
+            if (!node.data && record.oldValue !== '') continue;
+            release(node, node.data);
           }
-        } else if (record.type === 'characterData') enqueue(record.target);
-        else {
+          enqueue(node);
+        } else {
+          for (const node of record.removedNodes) if (sources.has(node)) moved(node);
           for (const node of record.addedNodes) enqueue(node);
           for (const node of record.removedNodes) if (!node.isConnected && (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE)) removed.add(node);
         }
@@ -163,7 +217,7 @@
       schedule();
     });
     observer.observe(root, {
-      childList: true, characterData: true, subtree: true,
+      childList: true, characterData: true, characterDataOldValue: true, subtree: true,
       attributeFilter: ['hidden', 'aria-hidden', 'open', 'class', 'style']
     });
     observers.set(root, observer);
@@ -201,6 +255,8 @@
         return true;
       }
     }
+    // The page may have changed the node while its subtree was detached and unobserved.
+    if (node.data && sources.has(node)) release(node, node.data);
     task.next = task.walker?.nextNode() || null;
     if (node.nodeType === Node.TEXT_NODE) detectText(node, hits);
     else if (node.shadowRoot) { observe(node.shadowRoot); enqueue(node.shadowRoot); }
@@ -224,8 +280,11 @@
       }
       observer.disconnect(); observers.delete(root);
     }
+    for (const node of deferred) if (!node.isConnected) deferred.delete(node);
     removed.clear();
   }
+
+  function transitionEnd(event) { retry(event.target); schedule(); }
 
   function scroll() {
     if (cursor || pending.size || urgent || priority.size || hits.size) { probe = true; schedule(); }
@@ -312,6 +371,7 @@
     if (active) {
       observe(document.documentElement);
       window.addEventListener('scroll', scroll, { passive: true, capture: true });
+      window.addEventListener('transitionend', transitionEnd, true);
       probe = true;
       enqueue(document.documentElement);
       schedule();
@@ -329,7 +389,11 @@
       cursor = urgent = null;
       prioritized = new WeakSet();
       window.removeEventListener('scroll', scroll, true);
+      window.removeEventListener('transitionend', transitionEnd, true);
+      deferred.clear();
       for (const [link, original] of replacements) {
+        const source = sources.get(original.node);
+        if (source && whole(original.node, source.parts)) { release(original.node, source.text); continue; }
         // Preserve content edited by the website since conversion.
         if (intact(link, original)) link.replaceWith(document.createTextNode(original.token));
       }

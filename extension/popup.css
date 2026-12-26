@@ -81,3 +81,13 @@ footer span { margin-right: auto; }
 a { text-decoration: none; color: var(--accent); }
 a:hover { text-decoration: underline; }
 .error { margin-top: 8px; color: #c95326; }
+.manual { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.manual div { display: flex; align-items: center; justify-content: space-between; }
+.manual label { font-weight: 600; }
+.manual button { font: inherit; background: none; border: 0; padding: 3px 0; color: var(--accent); cursor: pointer; }
+.manual button:hover { text-decoration: underline; }
+textarea, output { display: block; width: 100%; margin-top: 6px; border-radius: 6px; padding: 7px 9px; font: inherit; }
+textarea { resize: none; color: inherit; background: var(--bg); border: 1px solid var(--line); }
+output { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 86px; overflow: auto; user-select: all; background: var(--panel); }
+output[hidden], body:has(output:not([hidden])) .preview { display: none; }
+output.invalid { color: var(--muted); user-select: text; }

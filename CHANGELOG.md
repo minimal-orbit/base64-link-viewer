@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Decode any Base64 text in the popup by pasting it or using the text selected on the page. Selecting a converted link uses its original Base64.
+- Keep the page's own text nodes in place so sites that update or remove them (React and similar) no longer break or show stale links.
+- Convert text that fades in or becomes visible through a CSS transition. Fully transparent text is now converted too.
+- Retry only hidden tokens when a class or style changes, instead of rescanning the whole subtree.
+
 ## 1.0.1
 
 - Remove the stored exclusion when a site is re-enabled and clear obsolete false entries on update.

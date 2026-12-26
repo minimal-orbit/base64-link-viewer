@@ -92,3 +92,38 @@ siteEnabled.addEventListener('change', () => {
   else save({ [currentSite]: true });
 });
 init();
+
+const input = document.getElementById('encoded');
+const output = document.getElementById('decoded');
+const selectionButton = document.getElementById('selection');
+input.placeholder = message('pasteText', 'Paste Base64 here');
+function showText(text, invalid = false) {
+  output.hidden = !text;
+  output.classList.toggle('invalid', invalid);
+  output.textContent = text;
+}
+function convertText() {
+  if (input.value.length > MAX_TOKEN) return showText(message('tooLong', 'Use up to 16,384 characters.'), true);
+  if (!input.value.trim()) return showText('');
+  try {
+    const text = decodeBase64(input.value);
+    if (!text.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(text)) throw new Error();
+    showText(text);
+  } catch {
+    showText(message('invalidText', 'Enter Base64 that decodes to UTF-8 text.'), true);
+  }
+}
+input.addEventListener('input', convertText);
+selectionButton.addEventListener('click', async () => {
+  const previous = input.value;
+  let selection;
+  try {
+    const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
+    selection = await chrome.tabs.sendMessage(tab.id, {type: 'selected-text'}, {frameId: 0});
+  } catch { /* Restricted page. Pasting still works. */ }
+  if (previous !== input.value) return;
+  if (!selection) return showText(message('noSelection', 'Select page text or paste it here.'), true);
+  if (selection.length > MAX_TOKEN) return showText(message('tooLong', 'Use up to 16,384 characters.'), true);
+  input.value = selection;
+  convertText();
+});

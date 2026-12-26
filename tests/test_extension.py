@@ -53,6 +53,20 @@ try:
             popup.goto(worker.url.rsplit('/', 1)[0] + '/popup.html')
             popup.wait_for_function("!document.querySelector('#enabled').disabled")
             assert popup.locator('a.support-link').get_attribute('href') == 'https://buymeacoffee.com/minimalorbit'
+            popup.locator('#encoded').fill('7JWI64WV')
+            assert popup.locator('#decoded').inner_text() == '안녕'
+            popup.locator('#encoded').fill('not base64!')
+            assert 'invalid' in popup.locator('#decoded').get_attribute('class')
+            page.evaluate("getSelection().selectAllChildren(document.querySelector('#link'))")
+            popup.evaluate("id => {chrome.tabs.query = async () => [{id}]}", worker.evaluate("chrome.tabs.query({}).then(tabs => tabs.find(tab => tab.index === 0).id)"))
+            popup.locator('#encoded').fill('')
+            popup.locator('#selection').click()
+            popup.wait_for_function("document.querySelector('#encoded').value !== ''")
+            assert popup.locator('#encoded').input_value() == TOKEN
+            assert popup.locator('#decoded').inner_text() == 'https://example.com/research'
+            page.evaluate("getSelection().removeAllRanges(); document.body.append(Object.assign(document.createElement('p'), {id: 'plain', textContent: '7JWI64WV'})); getSelection().selectAllChildren(document.querySelector('#plain'))")
+            popup.locator('#selection').click()
+            popup.wait_for_function("document.querySelector('#decoded').textContent === '안녕'")
             popup.locator('#enabled').click()
             page.wait_for_function("document.querySelector('#link a') === null")
             assert page.locator('#link').inner_text() == TOKEN

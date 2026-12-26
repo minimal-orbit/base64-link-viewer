@@ -21,7 +21,7 @@ mock = '''
       set: async values => {const diff = {}; for (const [key, value] of Object.entries(values)) {diff[key] = {oldValue:state[key], newValue:value}; state[key] = value;} for (const fn of changes) fn(diff, 'local');}
     }, onChanged: {addListener: fn => changes.push(fn)}},
     action: {setBadgeText: async ({text}) => {badge = text;}, setBadgeBackgroundColor: async () => {}, setTitle: async () => {}},
-    runtime: {id:"test", onMessage:{addListener:fn=>receive=fn},sendMessage:async msg=>receive(msg,{tab:{id:1},frameId:0}),onInstalled: {addListener: fn => {installed = fn;}}, onStartup: {addListener: () => {}}}
+    runtime: {id:"test", getURL:path=>path,onMessage:{addListener:fn=>receive??=fn},sendMessage:async msg=>receive(msg,{tab:{id:1},frameId:0}),onInstalled: {addListener: fn => {installed = fn;}}, onStartup: {addListener: () => {}}}
   };
   window.testStorage = () => state; window.testBadge = () => badge; window.testInstall = () => installed();
 })();
@@ -134,5 +134,39 @@ with sync_playwright() as p:
     assert english.locator('#status').inner_text() == 'ON'
     assert english.locator('a.support-link').inner_text() == 'Support'
     english.close()
+    # The page keeps and changes its own text nodes, as React and similar frameworks do.
+    live = browser.new_page()
+    ids = ['update', 'clear', 'remove', 'move', 'normalize', 'detached', 'restore']
+    live.set_content('<style>#fade{opacity:0;transition:opacity .2s}#menu{visibility:hidden;transition:visibility .2s}'
+                     '.on #fade{opacity:1}.on #menu{visibility:visible}#never{display:none}</style>'
+                     + ''.join(f'<p id="{i}">see {a} ok</p>' for i in ids)
+                     + f'<div id="box"><p id="fade">{a}</p><p id="menu">{a}</p></div><p id="never">{a}</p><p id="target"></p>')
+    live.evaluate(mock)
+    live.evaluate("ids => {window.el = id => document.getElementById(id); window.nodes = Object.fromEntries(ids.map(id => [id, el(id).firstChild]))}", ids)
+    for file in ['decode.js', 'content.js']: live.add_script_tag(path=ROOT / file)
+    live.wait_for_function("ids => ids.every(id => el(id).querySelector('a'))", arg=ids)
+    live.evaluate("""() => {
+      nodes.update.data = 'new message';
+      nodes.clear.data = '';
+      el('remove').removeChild(nodes.remove);
+      el('target').append(nodes.move);
+      el('normalize').normalize();
+      const p = el('detached'); p.remove(); nodes.detached.data = 'changed while detached'; document.body.append(p);
+    }""")
+    live.wait_for_function("el('target').querySelector('a') && el('detached').textContent === 'changed while detached'")
+    text = lambda id_: live.evaluate('id => el(id).textContent', id_)
+    assert text('update') == 'new message'
+    assert text('clear') == text('remove') == text('move') == ''
+    assert text('target') == text('normalize') == 'see https://example.com/ ok'
+    # A class change on a common ancestor retries only the hidden tokens, without walking the page.
+    live.evaluate("() => {window.walks = 0; const real = document.createTreeWalker; document.createTreeWalker = function(...args) {walks++; return real.apply(this, args);}; document.body.className = 'on'}")
+    live.wait_for_function("document.querySelector('#fade a') && document.querySelector('#menu a')")
+    assert live.evaluate('walks') == 0
+    assert live.locator('#never a').count() == 0
+    live.evaluate('chrome.storage.local.set({enabled: false})')
+    live.wait_for_function("!document.querySelector('a')")
+    assert text('restore') == text('target') == text('normalize') == f'see {a} ok'
+    assert live.evaluate("el('restore').firstChild === nodes.restore && el('restore').childNodes.length === 1")
+    live.close()
     browser.close()
 print('Chromium DOM regression checks passed (mocked extension APIs).')

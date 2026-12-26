@@ -1,4 +1,10 @@
 {
+  "manual": { "message": "Decode text" },
+  "selection": { "message": "Use selection" },
+  "pasteText": { "message": "Paste Base64 here" },
+  "tooLong": { "message": "Use up to 16,384 characters." },
+  "invalidText": { "message": "Enter Base64 that decodes to UTF-8 text." },
+  "noSelection": { "message": "Select page text or paste it here." },
   "extensionName": {
     "message": "Base64 Link Viewer"
   },
